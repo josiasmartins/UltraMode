@@ -1,4 +1,4 @@
-# UltraDesempenho.ps1 - Modo Ultra Desempenho para Windows (reversivel)
+﻿# UltraDesempenho.ps1 - Modo Ultra Desempenho para Windows (reversivel)
 # Requer administrador. Use o Iniciar-UltraDesempenho.bat para abrir.
 param([switch]$Restaurar, [switch]$Ativar)
 
@@ -12,10 +12,12 @@ $servicos = @(
   'SysMain','WSearch','DiagTrack','dmwappushservice','MapsBroker','Fax','RetailDemo',
   'WMPNetworkSvc','XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc',
   'wuauserv','UsoSvc','DoSvc','BITS','lfsvc','PhoneSvc','WalletService',
-  'TabletInputService','WerSvc','Spooler'
+  'TabletInputService','WerSvc','Spooler',
+  'DPS','WdiServiceHost','WdiSystemHost','PcaSvc','TrkWks','StiSvc','SSDPSRV','upnphost','lltdsvc',
+  'CDPSvc','CDPUserSvc_*','OneSyncSvc_*','PimIndexMaintenanceSvc_*','UnistoreSvc_*','UserDataSvc_*','BcastDVRUserService_*'
 )
 # Processos em segundo plano que serao encerrados (nao reabrem sozinhos ao restaurar)
-$processos = @('OneDrive','Teams','ms-teams','Widgets','PhoneExperienceHost','YourPhone','Skype','GameBar','GameBarFTServer')
+$processos = @('OneDrive','Teams','ms-teams','Widgets','PhoneExperienceHost','YourPhone','Skype','GameBar','GameBarFTServer','Cortana','MicrosoftEdgeUpdate','GoogleCrashHandler','GoogleCrashHandler64','OneDriveStandaloneUpdater')
 
 # Valores de registro (HKCU) ajustados; o valor original e guardado para restaurar
 $regs = @(
@@ -62,11 +64,13 @@ function Ativar {
   Write-Host '[OK] Animacoes, transparencia e apps em segundo plano desativados' -ForegroundColor Green
 
   # Servicos
-  foreach ($n in $servicos) {
-    $sv = Get-Service -Name $n
-    if ($sv -and $sv.Status -eq 'Running') {
-      Stop-Service -Name $n -Force
-      if ((Get-Service -Name $n).Status -eq 'Stopped') { $s.servicos += $n; Write-Host "    parado: $n" -ForegroundColor DarkGray }
+  foreach ($padrao in $servicos) {
+    foreach ($sv in @(Get-Service -Name $padrao)) {
+      if ($sv.Status -eq 'Running') {
+        $n = $sv.Name
+        Stop-Service -Name $n -Force
+        if ((Get-Service -Name $n).Status -eq 'Stopped') { $s.servicos += $n; Write-Host "    parado: $n" -ForegroundColor DarkGray }
+      }
     }
   }
   Write-Host "[OK] $($s.servicos.Count) servicos nao essenciais parados" -ForegroundColor Green
@@ -75,6 +79,25 @@ function Ativar {
   $fechados = 0
   foreach ($p in $processos) { $x = Get-Process -Name $p; if ($x) { $x | Stop-Process -Force; $fechados++ } }
   Write-Host "[OK] $fechados apps de segundo plano encerrados" -ForegroundColor Green
+
+  # Nucleos sempre ligados e sem economia de energia (so no plano criado; e removido ao restaurar)
+  if ($s.planoCriado) {
+    $g = $s.planoCriado
+    powercfg /setacvalueindex $g SUB_PROCESSOR PROCTHROTTLEMIN 100 | Out-Null
+    powercfg /setacvalueindex $g SUB_PROCESSOR PROCTHROTTLEMAX 100 | Out-Null
+    powercfg /setacvalueindex $g SUB_PROCESSOR CPMINCORES 100 | Out-Null
+    powercfg /setacvalueindex $g SUB_PCIEXPRESS ASPM 0 | Out-Null
+    powercfg /setacvalueindex $g SUB_DISK DISKIDLE 0 | Out-Null
+    powercfg /setactive $g | Out-Null
+    Write-Host '[OK] CPU: todos os nucleos ativos, sem reducao de clock' -ForegroundColor Green
+  }
+
+  # Libera RAM parada dos programas abertos (o Windows devolve so o que cada app usa)
+  Add-Type -Name Mem -Namespace UD -MemberDefinition '[DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h);'
+  $antesRam = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
+  foreach ($p in Get-Process) { [void][UD.Mem]::EmptyWorkingSet($p.Handle) }
+  $livre = [math]::Round(((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory - $antesRam) / 1024)
+  Write-Host "[OK] RAM ociosa recuperada dos programas abertos: $livre MB" -ForegroundColor Green
 
   # Temporarios do usuario
   Get-ChildItem $env:TEMP -Force | Remove-Item -Recurse -Force
@@ -115,3 +138,4 @@ Write-Host ''
 Write-Host 'Modo ATIVO. Abra seus programas/jogos agora.' -ForegroundColor Magenta
 Write-Host 'Pressione ENTER (ou feche com seguranca esta janela) para restaurar o Windows.'
 try { [void](Read-Host) } finally { Restaurar-Tudo }
+

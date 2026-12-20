@@ -6,7 +6,9 @@ Modo **Ultra Desempenho** para Windows: um clique deixa o sistema enxuto, com s�
 
 - Plano de energia **Desempenho Máximo** (ou Alto Desempenho, se não houver)
 - Desativa animações, transparência, Game DVR e apps em segundo plano; liga o Modo Jogo
-- Para ~22 serviços não essenciais (SysMain, indexação de busca, telemetria, Windows Update, Xbox, spooler de impressão etc.)
+- Para ~37 serviços não essenciais (SysMain, indexação de busca, telemetria, diagnóstico, Windows Update, Xbox, spooler de impressão, serviços por usuário etc.)
+- Núcleos da CPU sempre ativos e sem economia de energia (apenas no plano criado, removido ao restaurar)
+- Recupera RAM ociosa dos programas abertos (ganho parcialmente temporário)
 - Encerra OneDrive, Teams, Widgets, Phone Link, Skype e Game Bar
 - Limpa os arquivos temporários do usuário
 
@@ -40,3 +42,4 @@ $env:CARGO_TARGET_DIR="C:\ud"; cargo build --release
 ## Licença
 
 MIT
+
