@@ -100,7 +100,7 @@ function Ativar {
   Write-Host "[OK] RAM ociosa recuperada dos programas abertos: $livre MB" -ForegroundColor Green
 
   # Temporarios do usuario
-  Get-ChildItem $env:TEMP -Force | Remove-Item -Recurse -Force
+  Get-ChildItem $env:TEMP -Force | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Recurse -Force
   Write-Host '[OK] Arquivos temporarios limpos' -ForegroundColor Green
 
   $s | ConvertTo-Json -Depth 5 | Set-Content -Path $estado -Encoding UTF8
@@ -138,4 +138,5 @@ Write-Host ''
 Write-Host 'Modo ATIVO. Abra seus programas/jogos agora.' -ForegroundColor Magenta
 Write-Host 'Pressione ENTER (ou feche com seguranca esta janela) para restaurar o Windows.'
 try { [void](Read-Host) } finally { Restaurar-Tudo }
+
 

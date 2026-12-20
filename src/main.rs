@@ -104,7 +104,19 @@ fn take_snapshot() -> Snap {
     }
 }
 
+fn script_path() -> PathBuf {
+    state_file().with_file_name("run.ps1")
+}
+
+fn ensure_script(script: &PathBuf) {
+    if let Some(dir) = script.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(script, SCRIPT);
+}
+
 fn run_ps(script: &PathBuf, arg: &str, shared: &Arc<Mutex<Shared>>, ctx: &egui::Context) -> bool {
+    ensure_script(script);
     let child = Command::new("powershell")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(script)
@@ -143,8 +155,9 @@ impl App {
         v.override_text_color = Some(Color32::from_rgb(225, 225, 240));
         cc.egui_ctx.set_visuals(v);
 
-        let script = std::env::temp_dir().join(format!("UltraDesempenho_{}.ps1", std::process::id()));
-        let _ = std::fs::write(&script, SCRIPT);
+        // Fora do %TEMP%: o modo limpa a pasta temporaria e apagaria o proprio script.
+        let script = script_path();
+        ensure_script(&script);
 
         let mut sh = Shared::default();
         sh.active = state_file().exists();
@@ -358,6 +371,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let active = self.shared.lock().unwrap().active;
         if active && self.restore_on_exit {
+            ensure_script(&self.script);
             let _ = Command::new("powershell")
                 .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
                 .arg(&self.script)
