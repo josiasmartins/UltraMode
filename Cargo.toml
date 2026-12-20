@@ -1,0 +1,15 @@
+[package]
+name = "ultra-desempenho"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.31"
+sysinfo = "0.33"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
