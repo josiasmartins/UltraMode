@@ -1,7 +1,6 @@
 ﻿#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui::{self, Color32, CursorIcon, RichText, Sense, Stroke, Vec2};
-use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -122,7 +121,7 @@ fn run_ps(script: &PathBuf, arg: &str, shared: &Arc<Mutex<Shared>>, ctx: &egui::
         .arg(script)
         .arg(arg)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .creation_flags(NO_WINDOW)
         .spawn();
     let mut child = match child {
@@ -132,14 +131,40 @@ fn run_ps(script: &PathBuf, arg: &str, shared: &Arc<Mutex<Shared>>, ctx: &egui::
             return false;
         }
     };
+    let err_thread = child.stderr.take().map(|err| {
+        let (sh, cx) = (shared.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let mut raw = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut { err }, &mut raw);
+            let txt = String::from_utf8_lossy(&raw).to_string();
+            for l in txt.lines().filter(|l| !l.trim().is_empty()).take(8) {
+                push(&sh, &cx, format!("[erro] {}", l.trim()));
+            }
+        })
+    });
     if let Some(out) = child.stdout.take() {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
+        let mut raw = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut { out }, &mut raw);
+        for line in String::from_utf8_lossy(&raw).lines() {
             if !line.trim().is_empty() {
                 push(shared, ctx, line.trim().to_string());
             }
         }
     }
-    child.wait().map(|s| s.success()).unwrap_or(false)
+    if let Some(t) = err_thread {
+        let _ = t.join();
+    }
+    match child.wait() {
+        Ok(s) if s.success() => true,
+        Ok(s) => {
+            push(shared, ctx, format!("PowerShell terminou com codigo {}", s.code().unwrap_or(-1)));
+            false
+        }
+        Err(e) => {
+            push(shared, ctx, format!("Erro ao aguardar PowerShell: {e}"));
+            false
+        }
+    }
 }
 
 fn push(shared: &Arc<Mutex<Shared>>, ctx: &egui::Context, line: String) {
@@ -383,6 +408,34 @@ impl eframe::App for App {
     }
 }
 
+/// Icone da janela/barra de tarefas: circulo verde com simbolo de ligar.
+fn make_icon() -> egui::IconData {
+    let n = 64usize;
+    let c = n as f32 / 2.0;
+    let mut rgba = vec![0u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let (px, py) = (x as f32 + 0.5 - c, y as f32 + 0.5 - c);
+            let d = (px * px + py * py).sqrt();
+            let circle = (c - 2.0 - d + 0.5).clamp(0.0, 1.0);
+            // simbolo: anel com abertura no topo + barra vertical
+            let ang = py.atan2(px).to_degrees(); // 0 = direita, -90 = topo
+            let in_gap = ang > -130.0 && ang < -50.0;
+            let ring = if in_gap { 0.0 } else { (4.0 - (d - 14.0).abs() + 0.5).clamp(0.0, 1.0) };
+            let bar = if py < -3.0 && py > -26.0 { (3.0 - px.abs() + 0.5).clamp(0.0, 1.0) } else { 0.0 };
+            let sym = ring.max(bar);
+            let t = (y as f32 / n as f32).clamp(0.0, 1.0);
+            let (r, g, b) = (0.0, 230.0 - 80.0 * t, 150.0 - 40.0 * t);
+            let i = (y * n + x) * 4;
+            rgba[i] = (r + (255.0 - r) * sym) as u8;
+            rgba[i + 1] = (g + (255.0 - g) * sym) as u8;
+            rgba[i + 2] = (b + (255.0 - b) * sym) as u8;
+            rgba[i + 3] = (circle * 255.0) as u8;
+        }
+    }
+    egui::IconData { rgba, width: n as u32, height: n as u32 }
+}
+
 fn main() -> eframe::Result {
     if !is_admin() {
         // Reabre a si mesmo pedindo permissao de administrador (UAC)
@@ -397,6 +450,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(std::sync::Arc::new(make_icon()))
             .with_title("Modo Ultra Desempenho")
             .with_inner_size([460.0, 640.0])
             .with_resizable(false),
@@ -404,4 +458,5 @@ fn main() -> eframe::Result {
     };
     eframe::run_native("Modo Ultra Desempenho", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
+
 

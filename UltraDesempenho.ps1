@@ -106,26 +106,37 @@ function Ativar {
   $s | ConvertTo-Json -Depth 5 | Set-Content -Path $estado -Encoding UTF8
 }
 
+function Passo($nome, [scriptblock]$acao) {
+  try { & $acao; Write-Host "    ok: $nome" -ForegroundColor DarkGray }
+  catch { Write-Host "    ERRO em ${nome}: $($_.Exception.Message)" -ForegroundColor Red }
+}
+
 function Restaurar-Tudo {
   if (-not (Test-Path $estado)) { Write-Host 'Nada para restaurar.'; return }
   $s = Get-Content $estado -Raw | ConvertFrom-Json
 
-  if ($s.plano) { powercfg /setactive $s.plano | Out-Null }
-  if ($s.planoCriado) { powercfg /delete $s.planoCriado | Out-Null }
-
-  foreach ($r in @($s.regs)) {
-    if ($null -eq $r.Antigo) { Remove-ItemProperty -Path $r.P -Name $r.N -Force }
-    else {
-      $tipo = if ($r.Antigo -is [string]) { 'String' } else { 'DWord' }
-      New-ItemProperty -Path $r.P -Name $r.N -Value $r.Antigo -PropertyType $tipo -Force | Out-Null
+  Passo 'plano de energia original' {
+    if ($s.plano) {
+      powercfg /setactive $s.plano 2>&1 | Out-Null
+      if ($LASTEXITCODE -ne 0) { powercfg /setactive SCHEME_BALANCED 2>&1 | Out-Null; Write-Host '    (plano original nao existe mais; usado Equilibrado)' }
     }
   }
-  foreach ($n in @($s.servicos)) { Start-Service -Name $n }
+  Passo 'remover plano criado' { if ($s.planoCriado) { powercfg /delete $s.planoCriado 2>&1 | Out-Null } }
+
+  foreach ($r in @($s.regs)) {
+    Passo "registro $($r.N)" {
+      if ($null -eq $r.Antigo) { Remove-ItemProperty -Path $r.P -Name $r.N -Force -ErrorAction SilentlyContinue }
+      else {
+        $tipo = if ($r.Antigo -is [string]) { 'String' } else { 'DWord' }
+        New-ItemProperty -Path $r.P -Name $r.N -Value $r.Antigo -PropertyType $tipo -Force -ErrorAction Stop | Out-Null
+      }
+    }
+  }
+  foreach ($n in @($s.servicos)) { Passo "servico $n" { Start-Service -Name $n -ErrorAction Stop } }
 
   Remove-Item $estado -Force
   Write-Host '[OK] Windows restaurado ao estado anterior.' -ForegroundColor Cyan
 }
-
 if (-not (Test-Admin)) { Write-Host 'Execute como Administrador (use o .bat).' -ForegroundColor Red; Read-Host 'Enter para sair'; exit 1 }
 
 if ($Restaurar) { Restaurar-Tudo; exit 0 }
@@ -138,5 +149,7 @@ Write-Host ''
 Write-Host 'Modo ATIVO. Abra seus programas/jogos agora.' -ForegroundColor Magenta
 Write-Host 'Pressione ENTER (ou feche com seguranca esta janela) para restaurar o Windows.'
 try { [void](Read-Host) } finally { Restaurar-Tudo }
+
+
 
 
