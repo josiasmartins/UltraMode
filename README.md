@@ -1,45 +1,126 @@
 ﻿# UltraMode
 
-Modo **Ultra Desempenho** para Windows: um clique deixa o sistema enxuto, com só o essencial ativo, e outro clique restaura tudo. Interface escura feita em Rust (egui), com comparação **antes e depois**.
+[![Tests](https://github.com/josiasmartins/UltraMode/actions/workflows/tests.yml/badge.svg)](https://github.com/josiasmartins/UltraMode/actions/workflows/tests.yml)
 
-## O que faz ao ativar
+One click puts Windows in an **ultra performance mode**: only the essentials stay running, so your games and heavy
+programs get the most out of the hardware. Another click puts everything back. A dark, modern interface shows a
+**before and after** comparison of RAM, CPU, processes and services.
 
-- Plano de energia **Desempenho Máximo** (ou Alto Desempenho, se não houver)
-- Desativa animações, transparência, Game DVR e apps em segundo plano; liga o Modo Jogo
-- Para ~37 serviços não essenciais (SysMain, indexação de busca, telemetria, diagnóstico, Windows Update, Xbox, spooler de impressão, serviços por usuário etc.)
-- Núcleos da CPU sempre ativos e sem economia de energia (apenas no plano criado, removido ao restaurar)
-- Recupera RAM ociosa dos programas abertos (ganho parcialmente temporário)
-- Encerra OneDrive, Teams, Widgets, Phone Link, Skype e Game Bar
-- Limpa os arquivos temporários do usuário
+Written in Rust ([egui](https://github.com/emilk/egui)) with a PowerShell script that does the actual work.
+Windows 10/11, administrator rights required (the program asks for them through the normal UAC prompt).
 
-Tudo é **reversível**: o estado original (plano de energia, valores do registro e serviços que estavam rodando) fica salvo em `C:\ProgramData\UltraDesempenho\estado.json` e é restaurado ao desativar ou ao fechar o programa.
+> The interface is in Brazilian Portuguese.
 
-## Antes e depois
+## What it does when you turn it on
 
-Ao ativar, o programa mede RAM, CPU, processos e serviços ativos, aplica o modo e mede de novo. A aba **Antes e depois** mostra a comparação.
+| Area | Change |
+|------|--------|
+| Power | Creates and activates the **Ultimate Performance** plan (falls back to High Performance); no sleep, no monitor timeout on AC |
+| CPU / disk / PCIe | In that plan: all cores unparked, no clock throttling, no PCIe link or disk power saving |
+| Visuals | Turns off animations, transparency, Game DVR and background apps; turns on Game Mode |
+| Services | Stops ~40 non-essential services (SysMain, Windows Search, telemetry, diagnostics, Windows Update, Xbox, print spooler, per-user sync services...) |
+| Apps | Closes OneDrive, Teams, Widgets, Phone Link, Skype, Game Bar, Cortana and updaters |
+| Memory | Trims the idle working set of every open program (each one pages back only what it really uses) |
+| Disk | Deletes temporary files older than one day |
 
-## Uso
+Critical services (network, audio, video, Defender, Explorer) are **never** touched.
 
-Requer Windows 10/11 e permissão de administrador (o programa pede sozinho via UAC).
+### It is fully reversible
+
+Before changing anything the script saves the original state (power plan, registry values, services that were running)
+to `%ProgramData%\UltraDesempenho\estado.json`. Turning the mode off, or closing the program with *Restore Windows when
+closing* ticked (the default), puts it all back. Each restore step runs on its own, so one failing step never stops the
+others. If the program is closed with the mode on, it opens active the next time and one click restores everything.
+
+### Before and after
+
+When you turn the mode on, UltraMode measures the machine, applies the mode, lets Windows settle for a few seconds and
+measures again. The **Antes e depois** tab shows RAM, CPU, process count and running services side by side, with the
+difference in green when it improved, and how much RAM was freed. CPU and RAM vary with what you are doing, so treat the
+numbers as an estimate.
+
+### Limits worth knowing
+
+- Closed apps (OneDrive, Teams...) are not relaunched on restore.
+- With the print spooler stopped you cannot print; with Windows Update stopped nothing downloads. Edit the `$Services`
+  list in [`scripts/ultramode.ps1`](scripts/ultramode.ps1) if you need them.
+- Trimming the working set frees RAM right away, but part of it comes back as programs touch those pages again.
+- Use at your own risk.
+
+## Install
+
+Download `UltraMode.exe` from the [latest release](https://github.com/josiasmartins/UltraMode/releases/latest) and run
+it. There is nothing to install.
+
+## Build
 
 ```powershell
 cargo build --release
 ```
 
-O executável fica em `target\release\ultra-desempenho.exe`. Se o caminho do projeto for longo, o linker pode falhar (LNK1104); use uma pasta de saída curta:
+The executable is `target\release\ultramode.exe`. If the project path is long, the linker can fail with `LNK1104`;
+use a short output folder:
 
 ```powershell
-$env:CARGO_TARGET_DIR="C:\ud"; cargo build --release
+$env:CARGO_TARGET_DIR = "C:\ud"; cargo build --release
 ```
 
-## Avisos
+## Project layout
 
-- Apps encerrados (OneDrive, Teams etc.) não reabrem sozinhos ao restaurar.
-- Com o spooler parado não é possível imprimir; com o Windows Update parado nada é baixado. Edite a lista `$servicos` em `UltraDesempenho.ps1` se precisar.
-- Serviços críticos (rede, áudio, vídeo, Defender, Explorer) não são tocados.
-- Use por sua conta e risco.
+```
+src/
+  main.rs         entry point: asks for administrator rights, opens the window
+  app.rs          the window (tabs, button, log) and the button-script driver hook
+  controller.rs   what the button does: measure, run the script, measure again
+  powershell.rs   runs the embedded script and captures its output
+  metrics.rs      RAM / CPU / processes / services measurements and the diff maths
+  state.rs        state shared by the UI thread and the worker thread
+  ui.rs           colors and widgets (power button, log card, comparison table)
+  icon.rs         window icon, drawn in code
+  paths.rs        data folder, log file and the environment switches
+  script.rs       ULTRAMODE_SCRIPT: presses buttons for the end-to-end tests
+scripts/
+  ultramode.ps1   the real work: power plan, services, apps, registry, restore
+assets/           icon and Windows resources embedded in the executable
+tests/            end-to-end tests (one file per area) + tests/common/mod.rs helpers
+```
 
-## Licença
+## Tests
+
+```powershell
+cargo test
+```
+
+The end-to-end tests (`tests/`, one file per area, helpers in `tests/common/mod.rs`) open the **real `ultramode.exe`**
+with an isolated data folder, press the buttons from a script and check what the program logs (`debug.log`) and writes
+(`estado.json`). They run in a **simulated mode** (`ULTRAMODE_DRYRUN`), so they never need administrator rights and
+never change anything on the machine that runs them.
+
+| File | Covers |
+|------|--------|
+| `tests/startup.rs` | opening inactive / active, empty comparison tab, tab switching, the *restore when closing* checkbox, everything stays in the data folder |
+| `tests/activation.rs` | turning on: saved state, before/after measurements in order, script output in the log, comparison table, stale state, script re-extracted if deleted |
+| `tests/deactivation.rs` | turning off: state removed, comparison kept, several on/off cycles, restoring a leftover state |
+| `tests/exit.rs` | closing with *restore* on and off, closing while inactive, reopening a mode left on |
+| `tests/failures.rs` | failed activation, failed restore, retrying after a failure, closing when the automatic restore fails |
+| `tests/script_ps1.rs` | the PowerShell script on its own: syntax, state file lifecycle, usage, exit codes, injected failures |
+| `src/**` (unit tests) | data folder rules, diff maths, script tokens, icon, status text, output parsing |
+
+Environment switches (all optional, used only by the tests):
+
+| Variable | Effect |
+|----------|--------|
+| `ULTRAMODE_DATA` | use this folder instead of `%ProgramData%\UltraDesempenho` |
+| `ULTRAMODE_DRYRUN` | simulate: no UAC prompt, the script changes nothing |
+| `ULTRAMODE_LOG` | write `debug.log` in the data folder |
+| `ULTRAMODE_SCRIPT` | button script, e.g. `toggle,compare,close` (`toggle`, `panel`, `compare`, `exit-restore-on`, `exit-restore-off`, `wait`, `close`) |
+| `ULTRAMODE_FAIL` | make the script fail: `activate`, `restore`, `activate-once`, `restore-once` |
+| `ULTRAMODE_SKIP_GUI_TESTS` | skip the tests that open a window (set on CI, which has no graphics card) |
+
+On every push GitHub runs format, lint and the tests that need no window. The windowed tests run on your computer.
+Code style follows the Rust defaults: `cargo fmt` (see `rustfmt.toml`) and `cargo clippy`.
+
+## License
 
 MIT
 

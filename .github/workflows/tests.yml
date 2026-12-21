@@ -1,0 +1,24 @@
+﻿name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    env:
+      # GitHub runners have no graphics card: the tests that open the window run on your own computer.
+      ULTRAMODE_SKIP_GUI_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests (unit tests + PowerShell script in simulated mode)
+        run: cargo test
