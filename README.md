@@ -50,7 +50,7 @@ numbers as an estimate.
 ## Install
 
 Download `UltraMode.exe` from the [latest release](https://github.com/josiasmartins/UltraMode/releases/latest) and run
-it. There is nothing to install.
+it. There is nothing to install: the C runtime is linked into the executable, so no Visual C++ Redistributable is needed.
 
 ## Build
 
@@ -123,4 +123,5 @@ Code style follows the Rust defaults: `cargo fmt` (see `rustfmt.toml`) and `carg
 ## License
 
 MIT
+
 
